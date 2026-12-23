@@ -12,11 +12,17 @@ Design and phase plan: `docs/DESIGN.md`.
 - **`graph/` never imports Celery or FastAPI**, nor `maw.api`, `maw.worker`, or `maw.runtime`. The same goes for
   `schemas`, `llm`, `tools`, and `memory`. Enforced by `tests/unit/test_architecture.py`.
 - **No side effects in interrupt nodes.** LangGraph re-runs a node from its first line on resume, so nodes that
-  call `interrupt()` do no writes, tool calls, LLM calls, or event publishing. Never wrap `interrupt()` in try/except.
+  call `interrupt()` take only the state and do no writes, tool calls, LLM calls, or event publishing. Never wrap `interrupt()` in try/except.
 - **Tool risk is fixed in code** (`ToolSpec.risk`). It is never read from, or shown to, the LLM. A risky tool runs
   only with an approval for the exact arguments (hash checked); the database also rejects one without an approval.
 - **Strict Pydantic schemas.** Every model forbids extra fields. LLM-authored models extend `LLMModel` (no type
   coercion) and are parsed with `model_validate_json`. The LLM supplies assessments; code makes routing decisions.
+- **Graph state holds only plain JSON** (`graph/state.py`). LangGraph's serializer silently turns nested strict
+  models into dicts, so nodes parse with `load` and store with `dump`. Bump `GRAPH_VERSION` on breaking changes.
+- **Worker conversations are append-only, with a fixed tool list.** Claude rejects a request whose system prompt,
+  tools, or earlier turns changed after it returned thinking blocks. To stop tool use, set `allow_tool_calls=False`.
+- **Model-chosen URLs go through `tools.net.SafeHttpClient`** and model-chosen paths through
+  `tools.files.resolve_path`. Never call httpx or open a path directly with a value from the model.
 - **Celery tasks are idempotent** and carry IDs only. Assume every task can run twice: take the run lease first,
   record tool calls in `tool_executions`, and commit to Postgres before enqueueing or publishing.
 - **Every loop is capped** by counters in checkpointed state. `recursion_limit` applies per invocation, so it is

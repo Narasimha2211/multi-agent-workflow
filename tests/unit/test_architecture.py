@@ -44,3 +44,25 @@ def test_checker_catches_violations(source: str) -> None:
 
 def test_checker_allows_similar_names() -> None:
     assert not forbidden_imports("import celery_stubs\nfrom maw.schemas import api")
+
+
+INTERRUPT_NODES = ("tool_gate", "human_review")
+
+
+@pytest.mark.parametrize("name", INTERRUPT_NODES)
+def test_interrupt_nodes_cannot_have_side_effects(name: str) -> None:
+    """They re-run from the top on resume. They get only the state, and import nothing that does I/O."""
+    tree = ast.parse((SRC / "maw/graph/nodes" / f"{name}.py").read_text())
+    imports = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    allowed = ("maw.schemas", "maw.graph.state", "maw.graph.guards", "maw.graph.routing", "maw.llm.prompts")
+    assert {m for m in imports if m and m.startswith("maw.") and not m.startswith(allowed)} <= {
+        "maw.llm.base"
+    }
+    assert not any(isinstance(node, ast.Import | ast.Try) for node in ast.walk(tree))
+    function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
+    assert [arg.arg for arg in function.args.args] == ["state"]
+
+
+def test_only_the_known_nodes_interrupt() -> None:
+    nodes = (SRC / "maw/graph/nodes").glob("*.py")
+    assert {path.stem for path in nodes if "interrupt(" in path.read_text()} == set(INTERRUPT_NODES)

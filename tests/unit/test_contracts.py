@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from maw.llm.base import LLMClient, LLMError, LLMRequest, Message
 from maw.memory.embeddings import Embeddings
 from maw.schemas.enums import RiskLevel
-from maw.tools.base import Tool, ToolError
+from maw.tools.base import Tool, ToolContext, ToolError
 from tests.fakes import (
     FakeEmbeddings,
     FakeInput,
@@ -22,6 +22,8 @@ from tests.fakes import (
     calls_tool,
     says,
 )
+
+CONTEXT = ToolContext(run_id="r", workspace_id="w", execution_id="e")
 
 
 def request(*tools: Tool, require_tool: str | None = None) -> LLMRequest:
@@ -57,7 +59,7 @@ def test_message_fields_must_match_the_role() -> None:
     for fields in (
         {"role": "tool"},
         {"role": "user", "tool_call_id": "c1"},
-        {"role": "user", "provider_content": []},
+        {"role": "user", "provider_content": {}},
     ):
         with pytest.raises(ValidationError):
             Message.model_validate(fields)
@@ -99,9 +101,9 @@ def test_fake_tool_replays_results_then_echoes() -> None:
     tool: Tool = fake
     args = FakeInput(query="q")
     with pytest.raises(ToolError, match="flaky"):
-        tool.run(args)
-    assert tool.run(args) == FakeOutput(result="ok")
-    assert tool.run(args) == FakeOutput(result="fake_tool: q")
+        tool.run(args, CONTEXT)
+    assert tool.run(args, CONTEXT) == FakeOutput(result="ok")
+    assert tool.run(args, CONTEXT) == FakeOutput(result="fake_tool: q")
     assert fake.calls == [args] * 3
 
 

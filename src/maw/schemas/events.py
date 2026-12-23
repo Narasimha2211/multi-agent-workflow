@@ -21,11 +21,13 @@ class RunStatusChanged(StrictModel):
 
 class NodeStarted(StrictModel):
     type: Literal["node.started"] = "node.started"
+    node: str
     step: int = Field(ge=0)
 
 
 class NodeFinished(StrictModel):
     type: Literal["node.finished"] = "node.finished"
+    node: str
     step: int = Field(ge=0)
     tokens_used: int = Field(ge=0)
 

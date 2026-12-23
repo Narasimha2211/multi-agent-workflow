@@ -6,6 +6,10 @@ requires-python = ">=3.12,<3.13"
 # Runtime dependencies are added in the phase that first uses them (see docs/DESIGN.md).
 dependencies = [
     "alembic>=1.13",
+    "anthropic>=2.25.0",
+    "httpx>=0.29.0",
+    "langgraph>=1.3.6",
+    "openai>=3.76.1",
     "psycopg[binary]>=3.2",
     "pydantic>=2.8",
     "pydantic-settings>=2.4",
@@ -14,6 +18,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.1",
     "mypy>=1.10",
     "pytest>=8.2",
     "pytest-asyncio>=0.24",
@@ -46,6 +51,7 @@ select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "RUF", "SIM"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
 "migrations/**" = ["E501"]
+"src/maw/llm/prompts/**" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"

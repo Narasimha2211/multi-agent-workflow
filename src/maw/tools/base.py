@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 from pydantic import BaseModel
 
@@ -12,11 +12,25 @@ from maw.schemas.enums import RiskLevel
 
 
 class ToolError(Exception):
-    """A tool failed. Set ``retryable`` only if the call certainly had no effect or is safe to repeat."""
+    """A tool failed.
 
-    def __init__(self, message: str, *, retryable: bool = False) -> None:
+    ``retryable``: trying again may work and is safe.
+    ``outcome_unknown``: the side effect may have happened, e.g. a POST whose response never arrived.
+    """
+
+    def __init__(self, message: str, *, retryable: bool = False, outcome_unknown: bool = False) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.outcome_unknown = outcome_unknown
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ToolContext:
+    """Who is calling. Comes from the run, never from the model."""
+
+    run_id: str
+    workspace_id: str
+    execution_id: str  # stable across crashes and resumes, so it can serve as an idempotency key
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -50,6 +64,8 @@ class Tool(Protocol):
     @property
     def spec(self) -> ToolSpec: ...
 
-    def run(self, args: BaseModel) -> BaseModel:
-        """Take a ``spec.input_model``, return a ``spec.output_model``. Raises ``ToolError``."""
+    # ``args`` is an instance of ``spec.input_model``. It is Any because a registry holds tools with different
+    # input types; the executor is the only caller and always validates first.
+    def run(self, args: Any, context: ToolContext) -> BaseModel:
+        """Return a ``spec.output_model``. Raises ``ToolError``."""
         ...

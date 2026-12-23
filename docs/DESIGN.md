@@ -7,14 +7,14 @@ Approved in Phase 1. `CLAUDE.md` holds the rules; this file holds the behaviour 
 ```
 START → load_memory → planner → supervisor
 supervisor  → research | writer | finalize (all tasks done)
-research    → tool_gate (tool call) | reviewer (answer)
+research    → tool_gate (tool call) | research (invalid call) | reviewer (answer)
 tool_gate   → tool_exec (safe or approved) | research (rejected, with feedback)   [interrupts if risky]
-tool_exec   → research
+tool_exec   → research | tool_gate (a risky call's outcome is unknown: ask a person)
 writer      → reviewer
 reviewer    → supervisor (approve) | same worker (revise) | human_review (escalate)
 human_review→ supervisor (approve) | same worker (reject + feedback) | finalize (reject) [interrupts]
 finalize    → save_memory → END
-Any node: cap reached or cancelled → finalize
+Any node: cap reached → finalize (cancellation is handled by the runner, Phase 4)
 ```
 
 - `thread_id = run_id`. Tasks run sequentially, so a run has at most one pending approval.
@@ -25,7 +25,8 @@ Any node: cap reached or cancelled → finalize
 ## Run limits (defaults)
 
 100 steps, 2 revisions per task, 2 human-directed revisions per run, 6 tool calls per task, 100,000 tokens, and
-15 active minutes (excluding approval waits). A cap ends the run as `limit_exceeded` with partial results.
+15 active minutes (excluding approval waits). A cap ends the run as `limit_exceeded` with partial results. There is
+one exception: at the tool-call cap, the agent must answer with what it has.
 
 ## Human approval
 
@@ -44,6 +45,11 @@ Any node: cap reached or cancelled → finalize
 - Tool calls are recorded as `started` before running. After a crash, safe tools retry and risky tools escalate.
 - Events are appended to Postgres, then published to Redis. SSE subscribes, replays after `Last-Event-ID`, and
   deduplicates by `seq`.
+
+- A retryable model error propagates out of the graph with the checkpoint intact, so the runner can continue later.
+  A permanent one ends the run as `failed`.
+- A person settles a risky call with an unknown outcome: approve means it took effect, reject means it did not.
+  It is never re-run; the agent may ask for a new call, which needs its own approval.
 
 ## Memory
 

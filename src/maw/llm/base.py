@@ -9,12 +9,35 @@ from pydantic import Field, JsonValue, model_validator
 from maw.schemas.base import StrictModel, ToolName
 
 
-class LLMError(Exception):
-    """A model call failed. ``retryable`` is true for timeouts, rate limits, and server errors."""
+class Usage(StrictModel):
+    input_tokens: int = Field(ge=0)  # includes cached input
+    output_tokens: int = Field(ge=0)
 
-    def __init__(self, message: str, *, retryable: bool) -> None:
+    @property
+    def total(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+
+NO_USAGE = Usage(input_tokens=0, output_tokens=0)
+
+
+class LLMError(Exception):
+    """A model call failed. ``retryable`` is true for timeouts, rate limits, and server errors.
+
+    ``usage`` is what the failed call still cost, such as a truncated answer.
+    """
+
+    def __init__(self, message: str, *, retryable: bool, usage: Usage = NO_USAGE) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.usage = usage
+
+
+class LLMTruncatedError(LLMError):
+    """The answer hit ``max_output_tokens``, so any tool call in it may be incomplete."""
+
+    def __init__(self, usage: Usage) -> None:
+        super().__init__("the model's answer was cut off at the output limit", retryable=False, usage=usage)
 
 
 class ToolDefinition(StrictModel):
@@ -36,8 +59,8 @@ class Message(StrictModel):
     content: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
     tool_call_id: str | None = None
-    # Opaque provider blocks (e.g. Claude thinking blocks) that must be sent back unchanged.
-    provider_content: JsonValue = None
+    # Opaque blocks (e.g. Claude thinking blocks) keyed by provider. That adapter sends them back unchanged.
+    provider_content: dict[str, JsonValue] | None = None
 
     @model_validator(mode="after")
     def _check_role(self) -> Self:
@@ -48,15 +71,6 @@ class Message(StrictModel):
         return self
 
 
-class Usage(StrictModel):
-    input_tokens: int = Field(ge=0)
-    output_tokens: int = Field(ge=0)
-
-    @property
-    def total(self) -> int:
-        return self.input_tokens + self.output_tokens
-
-
 class LLMRequest(StrictModel):
     model: str = Field(min_length=1)
     messages: tuple[Message, ...] = Field(min_length=1)
@@ -64,12 +78,17 @@ class LLMRequest(StrictModel):
     # The response must call this tool. Adapters force it where the model allows and otherwise instruct the
     # model, so callers must still check the response.
     require_tool: ToolName | None = None
+    # False keeps the tools in the request but forbids calls. Dropping the tools instead would change the
+    # conversation prefix, which current Claude models reject once thinking blocks are sent back.
+    allow_tool_calls: bool = True
     max_output_tokens: int = Field(ge=1)
 
     @model_validator(mode="after")
     def _check_required_tool(self) -> Self:
         if self.require_tool is not None and self.require_tool not in {tool.name for tool in self.tools}:
             raise ValueError(f"require_tool '{self.require_tool}' is not in tools")
+        if self.require_tool is not None and not self.allow_tool_calls:
+            raise ValueError("require_tool needs allow_tool_calls")
         return self
 
 

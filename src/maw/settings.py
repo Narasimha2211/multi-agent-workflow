@@ -52,7 +52,9 @@ class Settings(BaseSettings):
     worker_model: str = "anthropic:claude-sonnet-5-6"
     reviewer_model: str = "anthropic:claude-sonnet-5-6"
     llm_timeout_s: float = Field(default=120.0, gt=0)
-    llm_max_output_tokens: int = Field(default=8_192, ge=256)
+    llm_max_retries: int = Field(default=3, ge=0)  # llm-gateway already retries, so 1 is used behind it
+    # Includes thinking tokens. The Anthropic SDK requires streaming above about 21,000.
+    llm_max_output_tokens: int = Field(default=16_000, ge=1_024, le=20_000)
 
     # --- memory ---
     embedding_provider: Literal["local", "openai"] = "local"

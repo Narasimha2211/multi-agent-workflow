@@ -85,3 +85,5 @@ class ApprovalDecision(StrictModel):
     approval_id: UUID
     approved: bool
     feedback: MediumText | None = None
+    # Copied from the approval the human saw. The tool runs only if its arguments still match.
+    args_hash: Sha256Hex | None = None

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from maw.schemas.base import StrictModel
 from maw.schemas.enums import RiskLevel
-from maw.tools.base import ToolSpec
+from maw.tools.base import ToolContext, ToolSpec
 
 
 class FakeInput(StrictModel):
@@ -42,11 +42,13 @@ class FakeTool:
         )
         self._results = list(results)
         self.calls: list[FakeInput] = []
+        self.contexts: list[ToolContext] = []
 
-    def run(self, args: BaseModel) -> BaseModel:
+    def run(self, args: BaseModel, context: ToolContext) -> BaseModel:
         if not isinstance(args, FakeInput):
             raise AssertionError(f"expected validated FakeInput, got {type(args).__name__}")
         self.calls.append(args)
+        self.contexts.append(context)
         if not self._results:
             return FakeOutput(result=f"{self.spec.name}: {args.query}")
         result = self._results.pop(0)
