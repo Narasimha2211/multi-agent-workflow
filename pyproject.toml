@@ -3,7 +3,6 @@ name = "multi-agent-workflow"
 version = "0.1.0"
 description = "Supervised multi-agent workflows with durable checkpoints, human approval, and live streaming"
 requires-python = ">=3.12,<3.13"
-# Runtime dependencies are added in the phase that first uses them (see docs/DESIGN.md).
 dependencies = [
     "alembic>=1.13",
     "anthropic>=2.25.0",
@@ -62,6 +61,7 @@ select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "RUF", "SIM"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106", "S603"]
 "migrations/**" = ["E501"]
+"scripts/**" = ["S603"]
 "src/maw/llm/prompts/**" = ["E501"]
 
 [tool.mypy]
@@ -70,7 +70,7 @@ strict = true
 plugins = ["pydantic.mypy"]
 mypy_path = "src"
 explicit_package_bases = true
-files = ["src", "tests", "migrations"]
+files = ["src", "tests", "migrations", "scripts"]
 
 [tool.pydantic-mypy]
 init_forbid_extra = true

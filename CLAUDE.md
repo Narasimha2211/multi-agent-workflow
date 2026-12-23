@@ -38,6 +38,8 @@ Design and phase plan: `docs/DESIGN.md`.
   Postgres first; filter search results through Postgres by workspace.
 - `ui/` uses only the HTTP API and `schemas`. Show untrusted text with `st.text` or `st.code`, and Markdown only
   through `without_images`. Act on clicks in `on_click` callbacks, which run even if the widget has disappeared.
+- **Nothing imports `maw.demo`** (scripted agents). A new setting that the containers need must also be listed in
+  `docker-compose.yml`; provider keys go to the worker only.
 - `runtime/` never imports Celery. Build engines, pools, and Redis clients per process, after the fork.
 - Clean outside text with `jsontext` before storing it: Postgres rejects NUL characters.
 - **Every loop is capped** by counters in checkpointed state. `recursion_limit` applies per invocation, so it is
@@ -57,6 +59,7 @@ Design and phase plan: `docs/DESIGN.md`.
 - `make api`, `make api-key workspace=... role=submitter|approver label=...`
 - `make ui`, `make chroma`, `make embeddings` (download MiniLM), `make reindex`
 - `make worker`, `make beat` (exactly one beat)
+- `make demo` (`ARGS=--ask`): scripted workflow end to end on temporary servers, without API keys
 
 ## Tests
 - Unmarked tests are pure unit tests. `tests/unit/conftest.py` blocks network connections.

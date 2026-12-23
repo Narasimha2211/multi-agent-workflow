@@ -94,6 +94,22 @@ Streamlit, as a client of the HTTP API only. It holds the API key in the browser
 - Goals, results, and tool arguments are untrusted. Images in Markdown are not loaded, because loading one can send
   data to another server. Invisible and text-reversing characters in tool arguments are shown as escapes.
 
+## Demo agents
+
+`maw.demo` replaces only the models, with a fixed script. `scripts/run_demo.py` drives it through the HTTP API with a
+submitter key and an approver key. Nothing else imports the package, its worker refuses `MAW_ENV=prod`, and the script
+cancels its run if the plan shows that a real model answered.
+
+## Deployment
+
+- One image, not root, with the MiniLM model included. `docker-compose.yml` runs it as `migrate`, `api`, `worker`, `beat`,
+  and `ui`. `WORKER_APP=maw.demo.worker` selects the scripted agents.
+- Only the worker gets provider keys. The other app services get the shared `MAW_*` settings, and the UI only the API's
+  address.
+- Redis stores nothing on disk: lost messages are found again by the sweeper.
+- Chroma has no login, so its port is not published. Nothing waits for it, because it is optional.
+- CI runs the demo inside the containers.
+
 ## Future hardening
 
 - **Self-approval**: an approver can decide on runs they submitted themselves. Separating the two needs the
@@ -112,4 +128,4 @@ Streamlit, as a client of the HTTP API only. It holds the API key in the browser
 | 6 | Chroma memory and Streamlit UI |
 | 7 | Docker, CI, README, and end-to-end verification |
 
-Ports avoid llm-gateway: API 8100, Chroma 8200, UI 8601, Postgres 5433, Redis 6380.
+Ports avoid llm-gateway: API 8100, Chroma 8200 (`make chroma` only), UI 8601, Postgres 5433, Redis 6380.

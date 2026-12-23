@@ -1,0 +1,144 @@
+# The whole system on one machine. Start it with: docker compose up --build
+# Try it without API keys: WORKER_APP=maw.demo.worker docker compose up --build
+#
+# Ports are published on localhost only: Postgres and Redis have no real password here, and Chroma has none.
+name: maw
+
+x-app: &app
+  image: multi-agent-workflow
+  build: .
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+
+# A name without a value is passed on from the shell or .env, and left out if it is not set.
+x-env: &env
+  MAW_DATABASE_URL: postgresql+psycopg://maw:maw@postgres:5432/maw
+  MAW_REDIS_URL: redis://redis:6379/0
+  MAW_CHROMA_URL: http://chroma:8000
+  MAW_ENV:
+  MAW_LOG_LEVEL:
+  MAW_APPROVAL_TTL_HOURS:
+  MAW_CONFIDENCE_THRESHOLD:
+  MAW_LIMITS__MAX_STEPS:
+  MAW_LIMITS__MAX_REVISIONS_PER_TASK:
+  MAW_LIMITS__MAX_HUMAN_REVISIONS:
+  MAW_LIMITS__MAX_TOOL_CALLS_PER_TASK:
+  MAW_LIMITS__MAX_TOKENS:
+  MAW_LIMITS__MAX_ACTIVE_SECONDS:
+
+services:
+  postgres:
+    image: postgres:15.20
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: maw
+      POSTGRES_PASSWORD: maw
+      POSTGRES_DB: maw
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      # Over TCP: while the image sets itself up, a temporary server answers on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "maw", "-d", "maw"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8.12.2
+    restart: unless-stopped
+    # Nothing to persist: queue messages are only hints, and the sweeper finds lost work in Postgres.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:6380:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Optional at run time: without it, runs succeed but do not recall memories. Same version as the client.
+  chroma:
+    image: chromadb/chroma:1.5.9
+    restart: unless-stopped
+    volumes: ["chroma:/data"]
+
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["sh", "-c", "alembic upgrade head && python -m maw.memory.checkpointer"]
+    environment: *env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    environment: *env
+    ports: ["127.0.0.1:8100:8100"]
+    depends_on: &ready
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as r; r.urlopen('http://127.0.0.1:8100/readyz', timeout=5)
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 20s
+
+  # The only service that gets provider keys. Add more with: docker compose up --scale worker=3
+  worker:
+    <<: *app
+    command: ["celery", "-A", "${WORKER_APP:-maw.worker.celery_app}", "worker", "--concurrency", "4", "--loglevel", "INFO"]
+    environment:
+      <<: *env
+      OPENAI_API_KEY:
+      OPENAI_BASE_URL:
+      ANTHROPIC_API_KEY:
+      TAVILY_API_KEY:
+      OPENAI_EMBEDDING_API_KEY:
+      MAW_EMBEDDING_PROVIDER:
+      MAW_MEMORY_TOP_K:
+      MAW_MEMORY_MIN_SIMILARITY:
+      MAW_PLANNER_MODEL:
+      MAW_WORKER_MODEL:
+      MAW_REVIEWER_MODEL:
+      MAW_LLM_MAX_OUTPUT_TOKENS:
+    volumes: ["files:/data/files"]
+    # Lets OPENAI_BASE_URL point at llm-gateway on this machine: http://host.docker.internal:8000/v1
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    # Time to finish short tasks. A longer run is picked up by another worker once its lease expires.
+    stop_grace_period: 30s
+    depends_on: *ready
+
+  # Exactly one. It starts the sweeper, which recovers runs whose worker died.
+  beat:
+    <<: *app
+    command: ["celery", "-A", "maw.worker.celery_app", "beat", "--loglevel", "INFO", "--schedule", "/tmp/beat"]
+    environment: *env
+    depends_on: *ready
+
+  ui:
+    <<: *app
+    command: ["streamlit", "run", "src/maw/ui/app.py"]
+    environment:
+      MAW_API_URL: http://api:8100
+    ports: ["127.0.0.1:8601:8601"]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as r; r.urlopen('http://127.0.0.1:8601/_stcore/health', timeout=5)
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 20s
+
+volumes:
+  postgres:
+  chroma:
+  files:

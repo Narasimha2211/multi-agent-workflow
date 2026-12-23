@@ -1,9 +1,9 @@
 .DEFAULT_GOAL := help
 UV ?= uv
 PG_BIN ?= $(shell brew --prefix postgresql@15 2>/dev/null)/bin
-CHECK_DIRS := src tests migrations
+CHECK_DIRS := src tests migrations scripts
 
-.PHONY: help install lint fmt test-unit test-integration test-pg test migrate migrate-sql api api-key worker beat chroma embeddings reindex ui revision
+.PHONY: help install lint fmt test-unit test-integration test-pg test migrate migrate-sql api api-key worker beat chroma embeddings reindex ui demo revision
 
 help:  ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
@@ -64,6 +64,11 @@ reindex:  ## Rebuild the Chroma index from Postgres
 
 ui:  ## Run the Streamlit UI on port 8601 (needs the API)
 	$(UV) run streamlit run src/maw/ui/app.py
+
+demo:  ## Scripted workflow end to end on temporary servers, no API keys (ARGS=--ask to decide yourself)
+	@PG_BIN="$(PG_BIN)" ./scripts/with_temp_services.sh sh -c '\
+	  export MAW_DATABASE_URL="$$TEST_DATABASE_URL" MAW_REDIS_URL="$$TEST_REDIS_URL" MAW_CHROMA_URL="$$TEST_CHROMA_URL"; \
+	  $(MAKE) -s migrate && $(UV) run python scripts/run_demo.py $(ARGS)'
 
 revision:  ## New migration: make revision m="message"
 	$(UV) run alembic revision -m "$(m)"

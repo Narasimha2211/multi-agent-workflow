@@ -55,6 +55,11 @@ def test_the_ui_only_uses_the_api() -> None:
     assert {m for m in modules if m.startswith("maw") and not m.startswith(allowed)} == set()
 
 
+def test_nothing_uses_the_scripted_demo_agents() -> None:
+    files = [f for f in (SRC / "maw").rglob("*.py") if f.parent.name != "demo"]
+    assert [str(f.relative_to(SRC)) for f in files if "maw.demo" in f.read_text()] == []
+
+
 @pytest.mark.parametrize(
     "source",
     ["import celery", "from fastapi import FastAPI", "from maw import worker", "import maw.api.main"],
