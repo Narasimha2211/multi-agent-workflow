@@ -1,5 +1,7 @@
 # Multi-Agent Workflow System
 
+[![CI](https://github.com/Narasimha2211/multi-agent-workflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Narasimha2211/multi-agent-workflow/actions/workflows/ci.yml)
+
 Give it a goal. A planner splits it into tasks, workers complete them with tools, a reviewer checks each result, and
 a person approves anything risky before it happens. Runs survive crashes, stream live, and cannot loop forever.
 
@@ -172,8 +174,9 @@ src/maw/
 
 ## Docker verification checklist
 
-**The containers have not been started yet**: the machine this was built on has no Docker. The Compose file, the
-Dockerfile, and the workflow pass their linters, and the same commands were run outside containers. To check the rest:
+CI builds the image on Linux, starts every service, checks that the app does not run as root, runs the demo inside the
+containers, and checks that its memory reached Chroma. It does not click through the UI or test an outage. To check an
+installation yourself:
 
 - [ ] `docker compose config --quiet` prints nothing.
 - [ ] `WORKER_APP=maw.demo.worker docker compose up --build -d` builds and starts everything.
