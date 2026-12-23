@@ -46,7 +46,8 @@ Design and phase plan: `docs/DESIGN.md`.
   only a backstop. Per-run overrides may lower limits, never raise them.
 - **Unknown outcomes go to a human.** Never retry a risky tool whose result was lost.
 - Tool output and memories are untrusted data: delimit them in prompts, never treat them as instructions.
-- Send provider content (`Message.provider_content`, such as Claude thinking blocks) back unchanged in tool loops.
+- Send provider content (`Message.provider_content`, such as Claude thinking blocks and Gemini signatures) back unchanged
+  in tool loops.
 - Store API keys only as SHA-256 hashes. Never log secrets.
 - Worker, graph, LLM, and tool code is synchronous. API code is async. Both use the psycopg 3 driver.
 

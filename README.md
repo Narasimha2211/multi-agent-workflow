@@ -5,7 +5,7 @@
 Give it a goal. A planner splits it into tasks, workers complete them with tools, a reviewer checks each result, and
 a person approves anything risky before it happens. Runs survive crashes, stream live, and cannot loop forever.
 
-Built with LangGraph, FastAPI, Celery, Postgres, Redis, Chroma, and Streamlit. Works with Claude and OpenAI models.
+Built with LangGraph, FastAPI, Celery, Postgres, Redis, Chroma, and Streamlit. Works with Claude, OpenAI, and Gemini models.
 
 **Try it without API keys**: `make demo` runs a complete workflow with scripted agents on the real stack.
 
@@ -25,7 +25,7 @@ flowchart LR
     W -->|checkpoints, tool ledger,<br/>events, memories| PG
     W -->|live events| RD
     W -.->|optional| CH[(Chroma<br/>memory index)]
-    W --> LLM[Claude / OpenAI<br/>or llm-gateway]
+    W --> LLM[Claude / OpenAI / Gemini<br/>or llm-gateway]
     W --> T[Tools: search, HTTP,<br/>files, calculator]
 ```
 
@@ -144,6 +144,20 @@ MAW_REVIEWER_MODEL=openai:claude-sonnet
   `MAW_LLM_MAX_OUTPUT_TOKENS` if a small budget rejects calls.
 - Embeddings run locally and do not use the gateway.
 
+## Use it with Gemini
+
+Gemini has an OpenAI-compatible API, so it uses the same adapter:
+
+```bash
+OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+OPENAI_API_KEY=...                                         # a Gemini key
+MAW_PLANNER_MODEL=openai:gemini-3.6-flash
+MAW_WORKER_MODEL=openai:gemini-3.6-flash
+MAW_REVIEWER_MODEL=openai:gemini-3.6-flash
+```
+
+The free tier can be slow or overloaded, and Google may use what you send on it to improve its products.
+
 ## Development
 
 ```bash
@@ -193,8 +207,9 @@ installation yourself:
 
 ## Known limits
 
-- **No real model has been called yet.** The adapters are tested against the providers' documented formats, and the
-  agents are scripted in every test. Prompts will need tuning on real runs.
+- Real models have had little testing: one simple goal on `gemini-3.6-flash`, which planned, calculated, asked for
+  approval, and passed review. Claude and OpenAI models have not been called yet. Tests use scripted agents, so expect
+  to tune the prompts.
 - Approvers can approve runs they submitted themselves.
 - Keys are revoked with SQL (`api_keys.revoked_at`), and there is no rate limiting per key yet.
 - Saved memories cannot be listed or deleted through the API or UI.

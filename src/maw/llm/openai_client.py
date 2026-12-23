@@ -1,4 +1,4 @@
-"""OpenAI Chat Completions adapter. Also used for llm-gateway, which speaks the same API."""
+"""OpenAI Chat Completions adapter. Also used for llm-gateway and Gemini, which speak the same API."""
 
 from __future__ import annotations
 
@@ -20,6 +20,8 @@ from maw.llm.base import (
     Usage,
 )
 from maw.llm.capabilities import supports_forced_tool_choice
+
+PROVIDER = "openai"
 
 
 class OpenAIClient:
@@ -69,9 +71,10 @@ def build_payload(request: LLMRequest) -> dict[str, Any]:
 def parse_response(completion: ChatCompletion) -> LLMResponse:
     usage = NO_USAGE
     if completion.usage is not None:
-        usage = Usage(
-            input_tokens=completion.usage.prompt_tokens, output_tokens=completion.usage.completion_tokens
-        )
+        reported = completion.usage
+        # Gemini counts its thinking only in the total. OpenAI includes it in the completion tokens.
+        output = max(reported.completion_tokens, reported.total_tokens - reported.prompt_tokens)
+        usage = Usage(input_tokens=reported.prompt_tokens, output_tokens=output)
     if not completion.choices:
         raise LLMError("the OpenAI API returned no choices", retryable=True, usage=usage)
     choice = completion.choices[0]
@@ -84,7 +87,18 @@ def parse_response(completion: ChatCompletion) -> LLMResponse:
         for call in choice.message.tool_calls or []
         if call.type == "function"
     )
-    message = Message(role="assistant", content=choice.message.content or "", tool_calls=calls)
+    # Gemini signs its tool calls here, and rejects the next request if one does not come back unchanged.
+    extras: dict[str, JsonValue] = {
+        call.id: extra
+        for call in choice.message.tool_calls or []
+        if (extra := (call.model_extra or {}).get("extra_content"))
+    }
+    message = Message(
+        role="assistant",
+        content=choice.message.content or "",
+        tool_calls=calls,
+        provider_content={PROVIDER: extras} if extras else None,
+    )
     return LLMResponse(message=message, usage=usage, model=completion.model)
 
 
@@ -99,8 +113,10 @@ def _message(message: Message) -> dict[str, Any]:
         out["tool_call_id"] = message.tool_call_id
     if message.tool_calls:
         out["content"] = message.content or None
+        extras = cast(dict[str, JsonValue], (message.provider_content or {}).get(PROVIDER, {}))
         out["tool_calls"] = [
             {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": c.arguments_json}}
+            | ({"extra_content": extras[c.id]} if c.id in extras else {})
             for c in message.tool_calls
         ]
     return out

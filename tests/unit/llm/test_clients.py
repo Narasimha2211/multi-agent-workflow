@@ -9,6 +9,7 @@ import anthropic
 import httpx2
 import openai
 import pytest
+from openai.types.chat import ChatCompletion
 from pydantic import JsonValue, SecretStr
 
 from maw.llm import anthropic_client, openai_client
@@ -115,6 +116,53 @@ def test_anthropic_sends_thinking_blocks_back_unchanged_and_merges_results() -> 
     assert [m["role"] for m in payload["messages"]] == ["user", "assistant", "user"]
     assert payload["messages"][1]["content"] == blocks
     assert [b["type"] for b in payload["messages"][2]["content"]] == ["tool_result", "text"]
+
+
+@pytest.mark.parametrize(("completion_tokens", "total"), [(318, 2187), (2174, 2187)])
+def test_openai_usage_includes_thinking_tokens(completion_tokens: int, total: int) -> None:
+    """Gemini leaves them out of ``completion_tokens``; OpenAI does not."""
+    completion = ChatCompletion.model_validate(
+        {
+            "id": "x",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "m",
+            "choices": [
+                {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "17"}}
+            ],
+            "usage": {"prompt_tokens": 13, "completion_tokens": completion_tokens, "total_tokens": total},
+        }
+    )
+    usage = openai_client.parse_response(completion).usage
+    assert (usage.input_tokens, usage.output_tokens) == (13, 2174)
+
+
+def test_openai_sends_gemini_signatures_back_unchanged() -> None:
+    signature = {"google": {"thought_signature": "sig=="}}
+    function = {"name": "t", "arguments": "{}"}
+    calls = [
+        {"id": "c1", "type": "function", "function": function, "extra_content": signature},
+        {"id": "c2", "type": "function", "function": function},
+    ]
+    completion = ChatCompletion.model_validate(
+        {
+            "id": "x",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "gemini",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {"role": "assistant", "content": None, "tool_calls": calls},
+                }
+            ],
+        }
+    )
+    message = openai_client.parse_response(completion).message
+    stored = Message.model_validate_json(message.model_dump_json())  # what a checkpoint does
+    payload = openai_client.build_payload(make_request("gemini", stored))
+    assert payload["messages"][0]["tool_calls"] == calls
 
 
 def test_openai_conversation_format() -> None:
