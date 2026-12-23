@@ -1,0 +1,64 @@
+# Design
+
+Approved in Phase 1. `CLAUDE.md` holds the rules; this file holds the behaviour and the phase plan.
+
+## Flow
+
+```
+START → load_memory → planner → supervisor
+supervisor  → research | writer | finalize (all tasks done)
+research    → tool_gate (tool call) | reviewer (answer)
+tool_gate   → tool_exec (safe or approved) | research (rejected, with feedback)   [interrupts if risky]
+tool_exec   → research
+writer      → reviewer
+reviewer    → supervisor (approve) | same worker (revise) | human_review (escalate)
+human_review→ supervisor (approve) | same worker (reject + feedback) | finalize (reject) [interrupts]
+finalize    → save_memory → END
+Any node: cap reached or cancelled → finalize
+```
+
+- `thread_id = run_id`. Tasks run sequentially, so a run has at most one pending approval.
+- The planner uses an LLM. The supervisor is deterministic: it picks the next task whose dependencies are done.
+- Reviewer routing, first match wins: confidence below the threshold → human; all criteria pass → approve;
+  revisions left → revise; otherwise → human.
+
+## Run limits (defaults)
+
+100 steps, 2 revisions per task, 2 human-directed revisions per run, 6 tool calls per task, 100,000 tokens, and
+15 active minutes (excluding approval waits). A cap ends the run as `limit_exceeded` with partial results.
+
+## Human approval
+
+1. The interrupt is checkpointed. In one transaction the runner upserts the approval (`dedupe_key`), sets the run
+   to `awaiting_approval`, and releases the lease. No worker is held while waiting.
+2. Approve/reject is a compare-and-set from `pending`; a second decision gets 409.
+3. After commit, `resume_run(run_id, approval_id)` checks the interrupt still matches and resumes with
+   `Command(resume={interrupt_id: decision})`.
+4. Unanswered approvals expire after 72 hours. Nothing is auto-approved.
+
+## Recovery
+
+- Celery uses `acks_late`. A Postgres lease with an epoch lets one worker own a run; the sweeper re-enqueues
+  queued runs that were never picked up, expired leases, and decided but unconsumed approvals.
+- Checkpoints use `durability="sync"`. Recover with `invoke(None)`, or the original input if no checkpoint exists.
+- Tool calls are recorded as `started` before running. After a crash, safe tools retry and risky tools escalate.
+- Events are appended to Postgres, then published to Redis. SSE subscribes, replays after `Last-Event-ID`, and
+  deduplicates by `seq`.
+
+## Memory
+
+Postgres `memories` is the source of truth; Chroma is a rebuildable index with one collection per workspace and
+embedding version. Memories are saved only from succeeded runs, and a Chroma failure never fails a run.
+
+## Phases
+
+| Phase | Deliverable |
+|---|---|
+| 2 | Scaffold, settings, schemas, database and migrations, fakes |
+| 3 | Graph, agents, tools, and guardrails, unit tested in memory |
+| 4 | Celery runner, Postgres checkpoints, leases, HITL resume, crash tests |
+| 5 | FastAPI, auth, and SSE |
+| 6 | Chroma memory and Streamlit UI |
+| 7 | Docker, CI, README, and end-to-end verification |
+
+Ports avoid llm-gateway: API 8100, UI 8601, Postgres 5433, Redis 6380.
