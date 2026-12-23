@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     # --- run lease ---
     lease_ttl_s: int = Field(default=60, ge=5)
     lease_heartbeat_s: int = Field(default=15, ge=1)
+    max_failed_attempts: int = Field(default=5, ge=1)
 
     @field_validator("database_url")
     @classmethod

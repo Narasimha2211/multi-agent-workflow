@@ -3,7 +3,7 @@ UV ?= uv
 PG_BIN ?= $(shell brew --prefix postgresql@15 2>/dev/null)/bin
 CHECK_DIRS := src tests migrations
 
-.PHONY: help install lint fmt test-unit test-integration test-pg test migrate migrate-sql revision
+.PHONY: help install lint fmt test-unit test-integration test-pg test migrate migrate-sql worker beat revision
 
 help:  ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
@@ -23,20 +23,28 @@ fmt:  ## Auto-format
 test-unit:  ## Offline unit tests (no Docker, network, or API keys)
 	$(UV) run pytest -m "not integration"
 
-test-integration:  ## Tests needing real services (set TEST_DATABASE_URL to a throwaway DB)
+test-integration:  ## Tests needing real services (set TEST_DATABASE_URL and TEST_REDIS_URL to throwaways)
 	$(UV) run pytest -m integration
 
-test-pg:  ## Integration tests against a temporary Homebrew Postgres
-	PG_BIN="$(PG_BIN)" ./scripts/with_temp_postgres.sh $(UV) run pytest -m integration
+test-pg:  ## Integration tests on temporary Homebrew Postgres and Redis (ARGS=path narrows it)
+	PG_BIN="$(PG_BIN)" ./scripts/with_temp_services.sh $(UV) run pytest -m integration $(ARGS)
 
 test:  ## Everything (integration tests skip without TEST_DATABASE_URL)
 	$(UV) run pytest
 
 migrate:  ## Apply DB migrations (MAW_DATABASE_URL)
 	$(UV) run alembic upgrade head
+	$(UV) run python -m maw.memory.checkpointer
 
 migrate-sql:  ## Render migration SQL without a DB
 	$(UV) run alembic upgrade head --sql
+
+worker:  ## Run a Celery worker
+	$(UV) run celery -A maw.worker.celery_app worker --loglevel INFO
+
+beat:  ## Run the Celery scheduler (starts the sweeper every 30s; run exactly one)
+	mkdir -p .data
+	$(UV) run celery -A maw.worker.celery_app beat --loglevel INFO --schedule .data/celerybeat-schedule
 
 revision:  ## New migration: make revision m="message"
 	$(UV) run alembic revision -m "$(m)"

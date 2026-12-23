@@ -100,14 +100,21 @@ def run_config(run_id: str, limits: RunLimits) -> RunnableConfig:
 
 def _work_node(name: Node, node: WorkNode, deps: GraphDeps) -> _GraphNode:
     def run(state: State) -> Update:
-        if name not in _UNCAPPED and (reason := guards.exceeded(state)):
+        deps.before_node()
+        tokens_used = state["tokens_used"] + deps.lost_tokens
+        actual: State = {
+            **state,
+            "tokens_used": tokens_used,
+            "active_seconds": state["active_seconds"] + deps.lost_seconds,
+        }
+        if name not in _UNCAPPED and (reason := guards.exceeded(actual)):
             return _stop(RunStatus.LIMIT_EXCEEDED, reason)
         started = deps.clock()
         step = state["step_count"] + 1
         meter = TokenMeter(
             run_id=state["run_id"],
             node=name,
-            used=state["tokens_used"],
+            used=tokens_used,
             limit=run_limits(state).max_tokens,
             sink=deps.usage,
             clock=deps.clock,

@@ -27,6 +27,11 @@ class GraphDeps:
     usage: UsageSink
     executor: ToolExecutor = field(default_factory=ToolExecutor)
     clock: Callable[[], float] = time.monotonic
+    # Runs before every work node. The runtime raises here to stop a run that was cancelled or taken over.
+    before_node: Callable[[], None] = lambda: None
+    # Spent by attempts that crashed before their checkpoint, so the state does not know about it.
+    lost_tokens: int = 0
+    lost_seconds: float = 0.0
 
 
 @dataclass(frozen=True)

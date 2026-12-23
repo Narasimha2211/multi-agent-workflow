@@ -139,6 +139,9 @@ class WorkflowRun(Base):
     lease_owner: Mapped[str | None]
     lease_expires_at: Mapped[datetime | None]
     lease_epoch: Mapped[int] = mapped_column(server_default=text("0"))  # +1 each time the lease is taken
+    # Tries in a row that ended in a crash or a temporary error. Reset when the run makes progress.
+    failed_attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    not_before: Mapped[datetime | None]  # backoff: a queued run may not start earlier
     active_ms: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     cancel_requested: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     last_event_seq: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))

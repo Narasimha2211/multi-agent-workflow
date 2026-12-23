@@ -14,6 +14,7 @@ from typing import Annotated, Any, TypedDict
 
 from pydantic import BaseModel
 
+from maw.jsontext import clean_text
 from maw.llm.base import Message
 from maw.schemas.enums import RiskLevel
 from maw.schemas.limits import RunLimits
@@ -133,11 +134,13 @@ def dump(model: BaseModel) -> Json:
 
 
 def to_plain(update: Update) -> Update:
-    """Turn enum members into strings, which is all a checkpoint may hold."""
+    """Turn enum members into strings, which is all a checkpoint may hold, and drop text Postgres rejects."""
 
     def convert(value: Any) -> Any:
         if isinstance(value, StrEnum):
             return value.value
+        if isinstance(value, str):
+            return clean_text(value)
         if isinstance(value, dict):
             return {key: convert(item) for key, item in value.items()}
         if isinstance(value, list):

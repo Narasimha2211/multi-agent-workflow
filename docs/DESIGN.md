@@ -42,6 +42,13 @@ one exception: at the tool-call cap, the agent must answer with what it has.
 - Celery uses `acks_late`. A Postgres lease with an epoch lets one worker own a run; the sweeper re-enqueues
   queued runs that were never picked up, expired leases, and decided but unconsumed approvals.
 - Checkpoints use `durability="sync"`. Recover with `invoke(None)`, or the original input if no checkpoint exists.
+- Checkpoint writes check the lease just before writing. A write could still slip through in the instant between the
+  two; every other worker write is checked under a row lock.
+- Temporary errors queue the run again with a growing delay. Five failed attempts without progress, crashes included,
+  end the run as `failed`.
+- Cancelling a paused or queued run is immediate and supersedes its pending approval. A running one stops before its
+  next node.
+- Tokens and active time spent by a crashed attempt still count towards the run's limits.
 - Tool calls are recorded as `started` before running. After a crash, safe tools retry and risky tools escalate.
 - Events are appended to Postgres, then published to Redis. SSE subscribes, replays after `Last-Event-ID`, and
   deduplicates by `seq`.

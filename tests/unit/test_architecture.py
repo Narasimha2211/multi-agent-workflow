@@ -34,6 +34,14 @@ def test_core_packages_do_not_import_the_outer_layers(package: str) -> None:
     assert violations == {}
 
 
+def test_runtime_does_not_import_celery() -> None:
+    files = (SRC / "maw/runtime").rglob("*.py")
+    bad = {
+        name for f in files for name in forbidden_imports(f.read_text()) if not name.startswith("maw.runtime")
+    }
+    assert bad == set()
+
+
 @pytest.mark.parametrize(
     "source",
     ["import celery", "from fastapi import FastAPI", "from maw import worker", "import maw.api.main"],

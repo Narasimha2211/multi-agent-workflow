@@ -25,6 +25,12 @@ Design and phase plan: `docs/DESIGN.md`.
   `tools.files.resolve_path`. Never call httpx or open a path directly with a value from the model.
 - **Celery tasks are idempotent** and carry IDs only. Assume every task can run twice: take the run lease first,
   record tool calls in `tool_executions`, and commit to Postgres before enqueueing or publishing.
+- **The database is the source of truth; a queue message is only a hint.** Runner entry points decide what to do from
+  the checkpoint and the run row, never from the message. Lost messages are found again by `worker/sweeper.py`.
+- **Every write by a worker is fenced**: call `lease.lock(conn)` in the same transaction. Lock the run row before its
+  approvals, everywhere. Use the database clock for anything that expires.
+- `runtime/` never imports Celery. Build engines, pools, and Redis clients per process, after the fork.
+- Clean outside text with `jsontext` before storing it: Postgres rejects NUL characters.
 - **Every loop is capped** by counters in checkpointed state. `recursion_limit` applies per invocation, so it is
   only a backstop. Per-run overrides may lower limits, never raise them.
 - **Unknown outcomes go to a human.** Never retry a risky tool whose result was lost.
@@ -36,11 +42,14 @@ Design and phase plan: `docs/DESIGN.md`.
 ## Commands
 - `make install`, `make fmt`, `make lint` (ruff + strict mypy)
 - `make test-unit`: offline; no Docker, network, or API keys
-- `make test-pg`: integration tests against a temporary Homebrew Postgres
-- `make migrate`, `make migrate-sql`
+- `make test-pg`: integration tests on temporary Homebrew Postgres and Redis. `ARGS=path` narrows it; separate
+  invocations use separate servers, so they can run at the same time
+- `make migrate` (Alembic, then LangGraph's own tables), `make migrate-sql`
+- `make worker`, `make beat` (exactly one beat)
 
 ## Tests
 - Unmarked tests are pure unit tests. `tests/unit/conftest.py` blocks network connections.
-- `integration` tests use `TEST_DATABASE_URL` (throwaway: its schema is dropped) and skip without it.
+- `integration` tests use `TEST_DATABASE_URL` and `TEST_REDIS_URL` (throwaways: schemas are dropped) and skip
+  without them.
 - Use `tests/fakes` (`ScriptedLLM`, `FakeTool`, `FakeEmbeddings`) instead of mocks. Never call a real model.
 - Schema changes need a migration. The model/migration drift tests must pass.
