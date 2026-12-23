@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     env: Literal["dev", "prod"] = "dev"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
+    # --- API ---
+    api_host: str = "127.0.0.1"
+    api_port: int = Field(default=8100, ge=1, le=65_535)
+
     # --- infrastructure ---
     database_url: str = "postgresql+psycopg://maw:maw@localhost:5433/maw"
     db_pool_size: int = Field(default=10, ge=1)

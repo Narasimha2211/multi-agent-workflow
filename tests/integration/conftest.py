@@ -18,7 +18,9 @@ from sqlalchemy.orm import Session
 from maw.db.models import Approval, Base, WorkflowRun, Workspace
 from maw.graph.state import GRAPH_VERSION
 from maw.memory import checkpointer
+from maw.runtime import approvals
 from maw.runtime.container import Runtime, create_runtime
+from maw.runtime.events import EventLog
 from maw.runtime.runner import Agents
 from maw.schemas.limits import RunLimits
 from maw.settings import Settings
@@ -142,6 +144,11 @@ class World:
 
     def let_lease_expire(self, run_id: UUID) -> None:
         self.set(WorkflowRun, run_id, lease_expires_at=func.now() - timedelta(seconds=1))
+
+
+def decide(events: EventLog, approval_id: UUID, *, approved: bool, feedback: str | None = None) -> UUID:
+    with events.transaction() as tx:
+        return approvals.decide(tx, approval_id, approved=approved, feedback=feedback)
 
 
 @pytest.fixture

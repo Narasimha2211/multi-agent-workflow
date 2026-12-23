@@ -12,6 +12,7 @@ from maw.runtime.runner import Outcome, RunResult
 from maw.settings import get_settings
 from maw.worker import sweeper
 from maw.worker.celery_app import app
+from maw.worker.queue import CeleryQueue
 
 _runtime: tuple[int, Runtime] | None = None
 
@@ -33,23 +34,13 @@ def _close_runtime(**_: object) -> None:
     _runtime = None
 
 
-class CeleryQueue:
-    """Implements ``sweeper.Queue``. Always call it after the database transaction has committed."""
-
-    def start(self, run_id: UUID, *, delay_s: float = 0) -> None:
-        start_run.apply_async((str(run_id),), countdown=delay_s)
-
-    def resume(self, run_id: UUID, approval_id: UUID) -> None:
-        resume_run.apply_async((str(run_id), str(approval_id)))
-
-    def recover(self, run_id: UUID) -> None:
-        recover_run.apply_async((str(run_id),))
+queue = CeleryQueue(app)
 
 
 def _handle(run_id: UUID, result: RunResult) -> str:
     if result.outcome is Outcome.RETRY:
         # One second of slack, because the database clock decides whether the backoff is over.
-        CeleryQueue().start(run_id, delay_s=(result.retry_in_s or 0) + 1)
+        queue.start(run_id, delay_s=(result.retry_in_s or 0) + 1)
     return result.outcome.value
 
 
@@ -71,4 +62,4 @@ def recover_run(run_id: str) -> str:
 @app.task(name="maw.sweep", ignore_result=True)
 def sweep() -> None:
     runtime = get_runtime()
-    sweeper.sweep(runtime.engine, runtime.events, CeleryQueue())
+    sweeper.sweep(runtime.engine, runtime.events, queue)

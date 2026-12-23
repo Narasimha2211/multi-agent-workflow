@@ -3,7 +3,7 @@ UV ?= uv
 PG_BIN ?= $(shell brew --prefix postgresql@15 2>/dev/null)/bin
 CHECK_DIRS := src tests migrations
 
-.PHONY: help install lint fmt test-unit test-integration test-pg test migrate migrate-sql worker beat revision
+.PHONY: help install lint fmt test-unit test-integration test-pg test migrate migrate-sql api api-key worker beat revision
 
 help:  ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
@@ -38,6 +38,12 @@ migrate:  ## Apply DB migrations (MAW_DATABASE_URL)
 
 migrate-sql:  ## Render migration SQL without a DB
 	$(UV) run alembic upgrade head --sql
+
+api:  ## Run the HTTP API on MAW_API_PORT
+	$(UV) run python -m maw.api.main
+
+api-key:  ## Create an API key: make api-key workspace=demo role=approver label=me
+	$(UV) run python -m maw.api.keys --workspace "$(workspace)" --role "$(role)" --label "$(label)"
 
 worker:  ## Run a Celery worker
 	$(UV) run celery -A maw.worker.celery_app worker --loglevel INFO

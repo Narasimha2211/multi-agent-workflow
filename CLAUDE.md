@@ -29,6 +29,11 @@ Design and phase plan: `docs/DESIGN.md`.
   the checkpoint and the run row, never from the message. Lost messages are found again by `worker/sweeper.py`.
 - **Every write by a worker is fenced**: call `lease.lock(conn)` in the same transaction. Lock the run row before its
   approvals, everywhere. Use the database clock for anything that expires.
+- **Every API query is filtered by the caller's workspace**; anything else is a 404. Check that before calling
+  `runs.cancel` or `approvals.decide`, which do not know about workspaces.
+- `runs.py` and `approvals.py` hold synchronous functions that take a `Transaction`. The API runs them with
+  `AsyncEventLog.transact`; do not write async copies.
+- Never hold a database connection while streaming, and use plain ASGI middleware (`BaseHTTPMiddleware` breaks SSE).
 - `runtime/` never imports Celery. Build engines, pools, and Redis clients per process, after the fork.
 - Clean outside text with `jsontext` before storing it: Postgres rejects NUL characters.
 - **Every loop is capped** by counters in checkpointed state. `recursion_limit` applies per invocation, so it is
@@ -45,6 +50,7 @@ Design and phase plan: `docs/DESIGN.md`.
 - `make test-pg`: integration tests on temporary Homebrew Postgres and Redis. `ARGS=path` narrows it; separate
   invocations use separate servers, so they can run at the same time
 - `make migrate` (Alembic, then LangGraph's own tables), `make migrate-sql`
+- `make api`, `make api-key workspace=... role=submitter|approver label=...`
 - `make worker`, `make beat` (exactly one beat)
 
 ## Tests

@@ -11,11 +11,12 @@ from pathlib import Path
 import pytest
 from celery import Celery
 
+from maw.api.services import create_services
 from maw.db.models import Approval
-from maw.runtime import approvals
 from maw.worker.celery_app import create_app
-from tests.integration.conftest import World
+from tests.integration.conftest import World, decide
 from tests.integration.rules import lines, rule_agents
+from tests.integration.test_api import Clients, Stream, serve, submit
 
 ROOT = Path(__file__).parents[2]
 
@@ -64,7 +65,7 @@ def test_approval_flow_with_duplicate_messages(world: World, client: Celery, tmp
 
     approval = world.pending(run_id)
     events = world.runtime(rule_agents(tmp_path)).events
-    approvals.decide(events, approval.id, approved=True)
+    decide(events, approval.id, approved=True)
     args = (str(run_id), str(approval.id))
     results = [client.send_task("maw.resume_run", args) for _ in range(3)]
     assert sorted(r.get(timeout=20) for r in results) == ["finished", "skipped", "skipped"]
@@ -91,3 +92,21 @@ def test_killed_worker_process_is_recovered_by_the_sweeper(
     assert lines(tmp_path, "llm_calls").count("submit_plan") == 1
     assert world.rows(Approval, run_id) == []
     assert world.run(run_id).lease_epoch == 2
+
+
+@pytest.mark.usefixtures("worker")
+def test_http_to_worker_and_back(world: World, tmp_path: Path) -> None:
+    """Nothing is replaced except the models: HTTP, Celery, Redis, and Postgres are all real."""
+    with serve(world.settings, create_services) as url:
+        clients = Clients(world, url)
+        client = clients.make("approver")
+        run_id = submit(client, "risky")
+        live = Stream(client, run_id)
+        wait_for(lambda: bool(client.get("/v1/approvals").json()["items"]))
+        (approval,) = client.get("/v1/approvals").json()["items"]
+        assert client.post(f"/v1/approvals/{approval['id']}/approve").status_code == 200
+        live.join()
+        assert client.get(f"/v1/workflows/{run_id}").json()["status"] == "succeeded"
+        assert live.ids == list(range(1, world.run(run_id).last_event_seq + 1))
+        assert len(lines(tmp_path, "sent")) == 1
+        clients.close()

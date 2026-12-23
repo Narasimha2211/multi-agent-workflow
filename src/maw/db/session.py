@@ -14,4 +14,10 @@ def create_sync_engine(settings: Settings) -> Engine:
 
 
 def create_api_engine(settings: Settings) -> AsyncEngine:
-    return create_async_engine(settings.database_url, pool_size=settings.db_pool_size, pool_pre_ping=True)
+    return create_async_engine(
+        settings.database_url,
+        pool_size=settings.db_pool_size,
+        pool_pre_ping=True,
+        hide_parameters=True,  # errors are logged, and parameters hold key hashes and user text
+        connect_args={"connect_timeout": 5},
+    )

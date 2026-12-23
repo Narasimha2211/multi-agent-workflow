@@ -21,7 +21,6 @@ from maw.db.models import Approval, Base, LLMCall, RunEventRow, ToolExecution, W
 from maw.llm.base import LLMError, LLMRequest, LLMResponse
 from maw.llm.metering import ModelHandle
 from maw.memory.null import NullMemory
-from maw.runtime import approvals
 from maw.runtime.approvals import ApprovalClosedError, ApprovalNotFoundError
 from maw.runtime.events import channel
 from maw.runtime.runner import Agents, Outcome
@@ -32,7 +31,7 @@ from maw.tools.base import Tool
 from maw.tools.registry import ToolRegistry
 from maw.worker.sweeper import SweepReport, sweep
 from tests.fakes import FakeInput, FakeTool, ScriptedLLM, calls_tool, says
-from tests.integration.conftest import World
+from tests.integration.conftest import World, decide
 from tests.integration.rules import lines, rule_agents
 from tests.unit.graph.harness import NO_MEMORIES, plans, reviews
 
@@ -165,7 +164,7 @@ def test_pause_then_approve_and_resume_on_another_worker(world: World) -> None:
     tool = risky_tool()
     other = world.runtime(agents(worker=[says("Sent"), NO_MEMORIES], reviewer=[reviews()], tools=[tool]))
     assert other.runner.resume(run_id, approval.id).outcome is Outcome.SKIPPED  # not decided yet
-    assert approvals.decide(other.events, approval.id, approved=True) == run_id
+    assert decide(other.events, approval.id, approved=True) == run_id
     assert other.runner.resume(run_id, approval.id).outcome is Outcome.FINISHED
 
     assert world.run(run_id).status == "succeeded"
@@ -183,7 +182,7 @@ def test_reject_with_feedback_reaches_the_agent(world: World) -> None:
     setup = agents(worker=[says("Not sent"), NO_MEMORIES], reviewer=[reviews()], tools=[tool])
     runtime = world.runtime(setup)
     approval = world.pending(run_id)
-    approvals.decide(runtime.events, approval.id, approved=False, feedback="Wrong person")
+    decide(runtime.events, approval.id, approved=False, feedback="Wrong person")
     runtime.runner.resume(run_id, approval.id)
     assert (world.run(run_id).status, tool.calls) == ("succeeded", [])
     worker = setup.worker.client
@@ -196,17 +195,17 @@ def test_only_the_first_of_many_decisions_counts(world: World) -> None:
     runtime = world.runtime(agents())
     approval = world.pending(run_id)
 
-    def decide(approved: bool) -> bool:
+    def attempt(approved: bool) -> bool:
         try:
-            approvals.decide(runtime.events, approval.id, approved=approved)
+            decide(runtime.events, approval.id, approved=approved)
         except ApprovalClosedError:
             return False
         return True
 
     with ThreadPoolExecutor(8) as pool:
-        assert sum(pool.map(decide, [True, False] * 4)) == 1
+        assert sum(pool.map(attempt, [True, False] * 4)) == 1
     with pytest.raises(ApprovalNotFoundError):
-        approvals.decide(runtime.events, uuid4(), approved=True)
+        decide(runtime.events, uuid4(), approved=True)
 
 
 def test_unanswered_approval_expires_and_cannot_be_decided_late(world: World) -> None:
@@ -217,7 +216,7 @@ def test_unanswered_approval_expires_and_cannot_be_decided_late(world: World) ->
 
     world.set(Approval, approval.id, expires_at=func.now())
     with pytest.raises(ApprovalClosedError):
-        approvals.decide(runtime.events, approval.id, approved=True)
+        decide(runtime.events, approval.id, approved=True)
     assert sweep(world.engine, runtime.events, queue) == SweepReport(expired=1)
     assert world.run(run_id).status == "expired"
     assert [a.status for a in world.rows(Approval, run_id)] == ["expired"]
@@ -357,7 +356,7 @@ def test_crash_inside_a_risky_tool_asks_a_human_and_never_repeats_it(
     runtime = world.runtime(rule_agents(tmp_path))
     assert runtime.runner.start(run_id).outcome is Outcome.PAUSED
     first = world.pending(run_id)
-    approvals.decide(runtime.events, first.id, approved=True)
+    decide(runtime.events, first.id, approved=True)
     assert run_child(child_env, tmp_path, "resume", str(run_id), str(first.id)) == -9
     assert [e.status for e in world.rows(ToolExecution, run_id)] == ["started"]
 
@@ -367,7 +366,7 @@ def test_crash_inside_a_risky_tool_asks_a_human_and_never_repeats_it(
     assert question.kind == "tool_outcome_unknown"
     assert [e.status for e in world.rows(ToolExecution, run_id)] == ["unknown"]
 
-    approvals.decide(runtime.events, question.id, approved=True)
+    decide(runtime.events, question.id, approved=True)
     assert runtime.runner.resume(run_id, question.id).outcome is Outcome.FINISHED
     assert world.run(run_id).status == "succeeded"
     assert len(lines(tmp_path, "sent")) == 1
@@ -378,7 +377,7 @@ def test_crash_right_after_taking_a_decision_still_applies_it(world: World) -> N
     tool = risky_tool()
     runtime = world.runtime(agents(worker=[says("Sent"), NO_MEMORIES], reviewer=[reviews()], tools=[tool]))
     approval = world.pending(run_id)
-    approvals.decide(runtime.events, approval.id, approved=True)
+    decide(runtime.events, approval.id, approved=True)
     # What ``resume`` commits before it touches the graph.
     world.set(Approval, approval.id, consumed_at=func.now())
     world.set(WorkflowRun, run_id, status="running")
@@ -399,7 +398,7 @@ def test_run_paused_by_another_graph_version_is_not_resumed(world: World) -> Non
     world.set(WorkflowRun, run_id, graph_version=0)
     runtime = world.runtime(agents())
     approval = world.pending(run_id)
-    approvals.decide(runtime.events, approval.id, approved=True)
+    decide(runtime.events, approval.id, approved=True)
     runtime.runner.resume(run_id, approval.id)
     run = world.run(run_id)
     assert run.status == "failed"
@@ -466,7 +465,7 @@ def test_cancelling_a_paused_run_supersedes_its_approval(world: World) -> None:
     assert world.run(run_id).status == "cancelled"
     assert [a.status for a in world.rows(Approval, run_id)] == ["superseded"]
     with pytest.raises(ApprovalClosedError):
-        approvals.decide(runtime.events, approval.id, approved=True)
+        decide(runtime.events, approval.id, approved=True)
     assert runtime.runner.resume(run_id, approval.id).outcome is Outcome.SKIPPED
     assert not runtime.runner.cancel(run_id)
 
@@ -475,7 +474,7 @@ def test_cancelling_after_approval_but_before_resume_wins(world: World) -> None:
     run_id = pause_on_risky_tool(world)
     runtime = world.runtime(agents())
     approval = world.pending(run_id)
-    approvals.decide(runtime.events, approval.id, approved=True)
+    decide(runtime.events, approval.id, approved=True)
     assert runtime.runner.cancel(run_id)
     assert runtime.runner.resume(run_id, approval.id).outcome is Outcome.SKIPPED
     assert world.rows(ToolExecution, run_id) == []
@@ -511,7 +510,7 @@ def test_sweeper_requeues_lost_messages_once_per_grace_period(world: World) -> N
     paused = pause_on_risky_tool(world)
     runtime, queue = world.runtime(agents()), Queue()
     approval = world.pending(paused)
-    approvals.decide(runtime.events, approval.id, approved=True)
+    decide(runtime.events, approval.id, approved=True)
     assert sweep(world.engine, runtime.events, Queue()).resumed == 0  # decided just now
     world.set(Approval, approval.id, decided_at=long_ago)
     world.set(WorkflowRun, lost, updated_at=long_ago)

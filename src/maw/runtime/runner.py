@@ -34,7 +34,8 @@ from maw.llm.base import LLMError
 from maw.llm.metering import ModelHandle
 from maw.memory.base import MemoryStore
 from maw.memory.checkpointer import CheckpointPool, FencedPostgresSaver
-from maw.runtime.approvals import lock_run, supersede_pending
+from maw.runtime import runs
+from maw.runtime.approvals import supersede_pending
 from maw.runtime.events import EventLog
 from maw.runtime.lease import Lease, LeaseLost
 from maw.runtime.stores import PostgresToolLedger, PostgresUsageSink
@@ -140,22 +141,7 @@ class Runner:
         False if the run does not exist or has already ended.
         """
         with self._events.transaction() as tx:
-            status = lock_run(tx, run_id)
-            if status is None or RunStatus(status).is_terminal:
-                return False
-            if status == RunStatus.RUNNING:
-                tx.conn.execute(
-                    update(WorkflowRun).where(WorkflowRun.id == run_id).values(cancel_requested=True)
-                )
-                return True
-            tx.conn.execute(
-                update(WorkflowRun)
-                .where(WorkflowRun.id == run_id)
-                .values(status=RunStatus.CANCELLED, cancel_requested=True, finished_at=func.now())
-            )
-            supersede_pending(tx, run_id)
-            tx.emit(run_id, RunStatusChanged(status=RunStatus.CANCELLED))
-        return True
+            return runs.cancel(tx, run_id)
 
     # --- one attempt ---
 

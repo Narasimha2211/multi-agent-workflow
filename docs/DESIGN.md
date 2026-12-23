@@ -58,6 +58,19 @@ one exception: at the tool-call cap, the agent must answer with what it has.
 - A person settles a risky call with an unknown outcome: approve means it took effect, reject means it did not.
   It is never re-run; the agent may ask for a new call, which needs its own approval.
 
+## HTTP API
+
+- `Authorization: Bearer maw_...`. Keys belong to a workspace and have one role: a submitter submits, cancels, and
+  reads; an approver can also decide. Anything in another workspace is a 404. `make api-key` creates keys.
+- `Idempotency-Key`: the first request gets 202, a repeat with the same body gets 200 and the same run, and a
+  different body gets 409. The hash covers the request as sent, not the server's default limits.
+- Submitting, deciding, and cancelling commit first, then enqueue. If enqueueing fails the request still succeeds,
+  and the sweeper enqueues the work within about 90 seconds.
+- Errors are `{"error": {"code", "message", "request_id"}}`. Lists return `items` and `next_cursor` (pass it as `before`).
+- An event stream ends after the run's last event. Reconnecting after that returns 204. It checks for a revoked key
+  whenever it is quiet for 15 seconds. If Redis is down, it reads Postgres every 2 seconds instead.
+- `/healthz` checks only the process. `/readyz` returns 503 if Postgres or Redis cannot be reached.
+
 ## Memory
 
 Postgres `memories` is the source of truth; Chroma is a rebuildable index with one collection per workspace and

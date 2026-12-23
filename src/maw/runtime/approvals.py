@@ -26,38 +26,37 @@ class ApprovalClosedError(Exception):
 
 
 def decide(
-    events: EventLog,
+    tx: Transaction,
     approval_id: UUID,
     *,
     approved: bool,
     feedback: str | None = None,
     decided_by: UUID | None = None,
 ) -> UUID:
-    """Record a decision and return the run ID, for the caller to enqueue ``resume_run``. First one wins."""
+    """Record a decision and return the run ID. First one wins. After the commit, enqueue ``resume_run``."""
     status = ApprovalStatus.APPROVED if approved else ApprovalStatus.REJECTED
-    with events.transaction() as tx:
-        run_id = tx.conn.scalar(select(Approval.run_id).where(Approval.id == approval_id))
-        if run_id is None:
-            raise ApprovalNotFoundError(str(approval_id))
-        run_status = lock_run(tx, run_id)
-        updated = tx.conn.execute(
-            update(Approval)
-            .where(
-                Approval.id == approval_id,
-                Approval.status == ApprovalStatus.PENDING,
-                Approval.expires_at > func.now(),
-            )
-            .values(
-                status=status,
-                feedback=clean_text(feedback) if feedback else None,
-                decided_by=decided_by,
-                decided_at=func.now(),
-            )
-            .returning(Approval.id)
-        ).one_or_none()
-        if updated is None or run_status != RunStatus.AWAITING_APPROVAL:
-            raise ApprovalClosedError(str(approval_id))
-        tx.emit(run_id, ApprovalResolved(approval_id=approval_id, status=status))
+    run_id = tx.conn.scalar(select(Approval.run_id).where(Approval.id == approval_id))
+    if run_id is None:
+        raise ApprovalNotFoundError(str(approval_id))
+    run_status = lock_run(tx, run_id)
+    updated = tx.conn.execute(
+        update(Approval)
+        .where(
+            Approval.id == approval_id,
+            Approval.status == ApprovalStatus.PENDING,
+            Approval.expires_at > func.now(),
+        )
+        .values(
+            status=status,
+            feedback=clean_text(feedback) if feedback else None,
+            decided_by=decided_by,
+            decided_at=func.now(),
+        )
+        .returning(Approval.id)
+    ).one_or_none()
+    if updated is None or run_status != RunStatus.AWAITING_APPROVAL:
+        raise ApprovalClosedError(str(approval_id))
+    tx.emit(run_id, ApprovalResolved(approval_id=approval_id, status=status))
     return run_id
 
 

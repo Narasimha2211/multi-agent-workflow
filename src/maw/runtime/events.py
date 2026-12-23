@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Protocol
 from uuid import UUID
 
 import redis
+import redis.asyncio
 from sqlalchemy import Connection, Engine, insert, update
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from maw.db.models import RunEventRow, WorkflowRun
 from maw.jsontext import clean_json
@@ -75,3 +77,26 @@ class EventLog:
             yield transaction
         for event in transaction.events:  # only reached if the commit succeeded
             self._publisher.publish(event)
+
+
+class AsyncEventLog:
+    """``EventLog`` for the API. ``work`` is the same synchronous code the workers use."""
+
+    def __init__(self, engine: AsyncEngine, client: redis.asyncio.Redis) -> None:
+        self._engine = engine
+        self._client = client
+
+    async def transact[T](self, work: Callable[[Transaction], T]) -> T:
+        def run(conn: Connection) -> tuple[T, list[RunEvent]]:
+            transaction = Transaction(conn)
+            return work(transaction), transaction.events
+
+        async with self._engine.begin() as conn:
+            result, events = await conn.run_sync(run)
+        for event in events:
+            try:
+                await self._client.publish(channel(event.run_id), event.model_dump_json())
+            except redis.RedisError:
+                log.warning("could not publish event %s of run %s", event.seq, event.run_id, exc_info=True)
+                break  # the rest would wait for the same timeout
+        return result

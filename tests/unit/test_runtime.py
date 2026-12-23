@@ -15,7 +15,7 @@ from maw.schemas.events import RunEvent, RunStatusChanged
 from maw.schemas.limits import RunLimits
 from maw.settings import Settings
 from maw.worker import tasks
-from maw.worker.celery_app import create_app
+from maw.worker.celery_app import app, create_app
 from tests.fakes import says
 from tests.unit.graph.harness import NO_MEMORIES, Harness, plans, reviews
 
@@ -75,12 +75,21 @@ def test_celery_is_configured_for_safe_redelivery() -> None:
 
 
 def test_a_retry_is_enqueued_after_the_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
-    sent: list[tuple[tuple[str, ...], float]] = []
+    sent: list[tuple[str, tuple[str, ...], float]] = []
     monkeypatch.setattr(
-        tasks.start_run, "apply_async", lambda args, countdown=0: sent.append((args, countdown))
+        app, "send_task", lambda name, args, *, countdown, **_: sent.append((name, args, countdown))
     )
     run_id = uuid4()
     assert tasks._handle(run_id, RunResult(Outcome.RETRY, retry_in_s=9.5)) == "retry"
-    assert sent == [((str(run_id),), 10.5)]
+    assert sent == [(tasks.start_run.name, (str(run_id),), 10.5)]
     assert tasks._handle(run_id, RunResult(Outcome.SKIPPED)) == "skipped"
     assert len(sent) == 1
+
+
+def test_the_queue_uses_the_names_of_real_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[str] = []
+    monkeypatch.setattr(app, "send_task", lambda name, *_, **__: sent.append(name))
+    tasks.queue.start(uuid4())
+    tasks.queue.resume(uuid4(), uuid4())
+    tasks.queue.recover(uuid4())
+    assert sent == [tasks.start_run.name, tasks.resume_run.name, tasks.recover_run.name]
