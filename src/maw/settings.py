@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     # --- API ---
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8100, ge=1, le=65_535)
+    api_url: str = "http://localhost:8100"  # where the UI finds the API
 
     # --- infrastructure ---
     database_url: str = "postgresql+psycopg://maw:maw@localhost:5433/maw"
@@ -65,6 +66,12 @@ class Settings(BaseSettings):
     openai_embedding_api_key: SecretStr | None = Field(
         default=None, validation_alias="OPENAI_EMBEDDING_API_KEY"
     )
+
+    # A run waits at most this long for each Chroma request, then goes on without memories.
+    chroma_timeout_s: float = Field(default=5.0, gt=0)
+    memory_top_k: int = Field(default=5, ge=1, le=20)
+    # Cosine similarity. With MiniLM, unrelated text stayed below 0.13 and related text started at 0.2.
+    memory_min_similarity: float = Field(default=0.2, ge=0, le=1)
 
     # --- tools ---
     tavily_api_key: SecretStr | None = Field(default=None, validation_alias="TAVILY_API_KEY")

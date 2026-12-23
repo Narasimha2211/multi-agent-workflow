@@ -34,6 +34,10 @@ Design and phase plan: `docs/DESIGN.md`.
 - `runs.py` and `approvals.py` hold synchronous functions that take a `Transaction`. The API runs them with
   `AsyncEventLog.transact`; do not write async copies.
 - Never hold a database connection while streaming, and use plain ASGI middleware (`BaseHTTPMiddleware` breaks SSE).
+- **Memory is optional**: Chroma may be down, slow, or empty, and the run must still succeed. Commit memories to
+  Postgres first; filter search results through Postgres by workspace.
+- `ui/` uses only the HTTP API and `schemas`. Show untrusted text with `st.text` or `st.code`, and Markdown only
+  through `without_images`. Act on clicks in `on_click` callbacks, which run even if the widget has disappeared.
 - `runtime/` never imports Celery. Build engines, pools, and Redis clients per process, after the fork.
 - Clean outside text with `jsontext` before storing it: Postgres rejects NUL characters.
 - **Every loop is capped** by counters in checkpointed state. `recursion_limit` applies per invocation, so it is
@@ -47,15 +51,16 @@ Design and phase plan: `docs/DESIGN.md`.
 ## Commands
 - `make install`, `make fmt`, `make lint` (ruff + strict mypy)
 - `make test-unit`: offline; no Docker, network, or API keys
-- `make test-pg`: integration tests on temporary Homebrew Postgres and Redis. `ARGS=path` narrows it; separate
+- `make test-pg`: integration tests on temporary Homebrew Postgres and Redis, and Chroma. `ARGS=path` narrows it; separate
   invocations use separate servers, so they can run at the same time
 - `make migrate` (Alembic, then LangGraph's own tables), `make migrate-sql`
 - `make api`, `make api-key workspace=... role=submitter|approver label=...`
+- `make ui`, `make chroma`, `make embeddings` (download MiniLM), `make reindex`
 - `make worker`, `make beat` (exactly one beat)
 
 ## Tests
 - Unmarked tests are pure unit tests. `tests/unit/conftest.py` blocks network connections.
-- `integration` tests use `TEST_DATABASE_URL` and `TEST_REDIS_URL` (throwaways: schemas are dropped) and skip
+- `integration` tests use `TEST_DATABASE_URL`, `TEST_REDIS_URL`, and `TEST_CHROMA_URL` (throwaways: schemas are dropped) and skip
   without them.
 - Use `tests/fakes` (`ScriptedLLM`, `FakeTool`, `FakeEmbeddings`) instead of mocks. Never call a real model.
 - Schema changes need a migration. The model/migration drift tests must pass.

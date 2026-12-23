@@ -10,9 +10,10 @@ from pathlib import Path
 
 import pytest
 from celery import Celery
+from sqlalchemy import select
 
 from maw.api.services import create_services
-from maw.db.models import Approval
+from maw.db.models import Approval, Memory, RunEventRow, WorkflowRun
 from maw.worker.celery_app import create_app
 from tests.integration.conftest import World, decide
 from tests.integration.rules import lines, rule_agents
@@ -110,3 +111,29 @@ def test_http_to_worker_and_back(world: World, tmp_path: Path) -> None:
         assert live.ids == list(range(1, world.run(run_id).last_event_seq + 1))
         assert len(lines(tmp_path, "sent")) == 1
         clients.close()
+
+
+@pytest.mark.usefixtures("worker", "chroma_url")
+def test_workers_remember_across_runs(world: World, client: Celery) -> None:
+    """Real Celery, Chroma, and Postgres. The embeddings are fake, so words must match."""
+    first = world.create_run("note-this about the launch date")
+    client.send_task("maw.start_run", (str(first),)).get(timeout=20)
+    workspace = world.run(first).workspace_id
+    with world.engine.connect() as conn:
+        (saved,) = conn.execute(select(Memory.id, Memory.indexed_at).where(Memory.workspace_id == workspace))
+    assert saved.indexed_at is not None
+
+    second = world.create_run("announce the launch date")
+    world.set(WorkflowRun, second, workspace_id=workspace)
+    client.send_task("maw.start_run", (str(second),)).get(timeout=20)
+    (event,) = [row for row in world.rows(RunEventRow, second) if row.type == "memory.retrieved"]
+    assert event.data["memory_ids"] == [str(saved.id)]
+
+    world.set(Memory, saved.id, indexed_at=None)
+    client.send_task("maw.index_memories")
+
+    def indexed() -> bool:
+        with world.engine.connect() as conn:
+            return conn.scalar(select(Memory.indexed_at).where(Memory.id == saved.id)) is not None
+
+    wait_for(indexed)

@@ -76,6 +76,31 @@ one exception: at the tool-call cap, the agent must answer with what it has.
 Postgres `memories` is the source of truth; Chroma is a rebuildable index with one collection per workspace and
 embedding version. Memories are saved only from succeeded runs, and a Chroma failure never fails a run.
 
+- Embeddings: all-MiniLM-L6-v2, run locally, so no text leaves the machine. About 80 MB, downloaded once
+  (`make embeddings`). It reads the first 256 tokens of a goal.
+- A run plans with up to 5 memories with a cosine similarity of at least 0.2. In a small sample, unrelated text
+  stayed below 0.13 and related text started at 0.2.
+- Saving commits to Postgres under the lease, then indexes. A task that runs every minute indexes what failed, and
+  everything after a change of embedding model. `make reindex` rebuilds the index if Chroma loses its data.
+- Search results are read back from Postgres by workspace, so a wrong or stale index cannot leak or revive a memory.
+- Requests to Chroma time out after 5 seconds. Its client has no timeout by default.
+
+## UI
+
+Streamlit, as a client of the HTTP API only. It holds the API key in the browser session.
+
+- It follows a run over SSE for as long as events arrive, returns after a quiet second so that clicks work, and
+  continues from `Last-Event-ID`.
+- Goals, results, and tool arguments are untrusted. Images in Markdown are not loaded, because loading one can send
+  data to another server. Invisible and text-reversing characters in tool arguments are shown as escapes.
+
+## Future hardening
+
+- **Self-approval**: an approver can decide on runs they submitted themselves. Separating the two needs the
+  submitting key stored on the run, and a check in `approvals.decide`. It must hold for a person with two keys too.
+- `make revoke-key`. Until then, set `api_keys.revoked_at` with SQL.
+- Rate limiting per API key, in Redis.
+
 ## Phases
 
 | Phase | Deliverable |
@@ -87,4 +112,4 @@ embedding version. Memories are saved only from succeeded runs, and a Chroma fai
 | 6 | Chroma memory and Streamlit UI |
 | 7 | Docker, CI, README, and end-to-end verification |
 
-Ports avoid llm-gateway: API 8100, UI 8601, Postgres 5433, Redis 6380.
+Ports avoid llm-gateway: API 8100, Chroma 8200, UI 8601, Postgres 5433, Redis 6380.

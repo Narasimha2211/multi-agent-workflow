@@ -1,6 +1,7 @@
 """Stateless agents for tests that run workers in other processes. The goal's words choose the behaviour.
 
 - "risky": the worker calls the risky ``send`` tool before answering
+- "note-this": the worker saves ``NOTE`` as a memory at the end
 - "crash-llm": the process kills itself during the worker's model call, the first time only
 - "crash-tool": the process kills itself inside the ``send`` tool, after its side effect
 """
@@ -12,17 +13,18 @@ import signal
 from pathlib import Path
 from typing import NoReturn
 
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 
 from maw.llm.base import LLMRequest, LLMResponse
 from maw.llm.metering import ModelHandle
-from maw.memory.null import NullMemory
 from maw.runtime.runner import Agents
 from maw.schemas.enums import RiskLevel
 from maw.tools.base import ToolContext
 from maw.tools.registry import ToolRegistry
 from tests.fakes import FakeTool, calls_tool, says
 from tests.unit.graph.harness import NO_MEMORIES, plans, reviews
+
+NOTE: dict[str, JsonValue] = {"kind": "fact", "text": "The launch date is Friday", "confidence": 0.9}
 
 
 def die() -> NoReturn:
@@ -45,7 +47,11 @@ class RuleLLM:
             case "submit_review":
                 return reviews()
             case "save_memories":
-                return NO_MEMORIES
+                return (
+                    NO_MEMORIES
+                    if "note-this" not in text
+                    else calls_tool("save_memories", {"memories": [NOTE]})
+                )
         if "crash-llm" in text and not (marker := self._directory / "crashed").exists():
             marker.touch()
             die()
@@ -77,7 +83,6 @@ def rule_agents(directory: Path, *, crash_tool: bool = False) -> Agents:
         worker=model,
         reviewer=model,
         tools=ToolRegistry([SendTool(directory, crash=crash_tool)]),
-        memory=NullMemory(),
     )
 
 

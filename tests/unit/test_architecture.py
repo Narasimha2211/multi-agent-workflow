@@ -42,6 +42,19 @@ def test_runtime_does_not_import_celery() -> None:
     assert bad == set()
 
 
+def test_the_ui_only_uses_the_api() -> None:
+    files = list((SRC / "maw/ui").glob("*.py"))
+    assert files
+    modules = {
+        node.module or ""
+        for file in files
+        for node in ast.walk(ast.parse(file.read_text()))
+        if isinstance(node, ast.ImportFrom)
+    }
+    allowed = ("maw.schemas", "maw.settings", "maw.ui")
+    assert {m for m in modules if m.startswith("maw") and not m.startswith(allowed)} == set()
+
+
 @pytest.mark.parametrize(
     "source",
     ["import celery", "from fastapi import FastAPI", "from maw import worker", "import maw.api.main"],

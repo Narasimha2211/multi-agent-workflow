@@ -20,7 +20,6 @@ from sqlalchemy import func, inspect
 from maw.db.models import Approval, Base, LLMCall, RunEventRow, ToolExecution, WorkflowRun
 from maw.llm.base import LLMError, LLMRequest, LLMResponse
 from maw.llm.metering import ModelHandle
-from maw.memory.null import NullMemory
 from maw.runtime.approvals import ApprovalClosedError, ApprovalNotFoundError
 from maw.runtime.events import channel
 from maw.runtime.runner import Agents, Outcome
@@ -53,7 +52,6 @@ def agents(
         worker=ModelHandle(ScriptedLLM(worker), "w"),
         reviewer=ModelHandle(ScriptedLLM(reviewer), "r"),
         tools=ToolRegistry(tools),
-        memory=NullMemory(),
     )
 
 
@@ -250,7 +248,6 @@ def blocked_run(world: World, **settings: Any) -> tuple[UUID, BlockingLLM, Any, 
             worker=rest.worker,
             reviewer=rest.reviewer,
             tools=rest.tools,
-            memory=rest.memory,
         ),
         **settings,
     )

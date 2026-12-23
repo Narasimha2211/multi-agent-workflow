@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from uuid import UUID
 
@@ -13,6 +14,8 @@ from maw.settings import get_settings
 from maw.worker import sweeper
 from maw.worker.celery_app import app
 from maw.worker.queue import CeleryQueue
+
+log = logging.getLogger(__name__)
 
 _runtime: tuple[int, Runtime] | None = None
 
@@ -63,3 +66,11 @@ def recover_run(run_id: str) -> str:
 def sweep() -> None:
     runtime = get_runtime()
     sweeper.sweep(runtime.engine, runtime.events, queue)
+
+
+@app.task(name="maw.index_memories", ignore_result=True)
+def index_memories() -> None:
+    try:
+        get_runtime().memory.index_pending()
+    except Exception:  # Chroma is optional, and the next beat tries again
+        log.warning("could not index memories; will retry", exc_info=True)

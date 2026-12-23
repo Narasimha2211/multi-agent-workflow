@@ -32,13 +32,13 @@ from maw.graph.state import GRAPH_VERSION, State, dump, initial_state
 from maw.jsontext import clean_text
 from maw.llm.base import LLMError
 from maw.llm.metering import ModelHandle
-from maw.memory.base import MemoryStore
+from maw.memory.base import SharedMemory
 from maw.memory.checkpointer import CheckpointPool, FencedPostgresSaver
 from maw.runtime import runs
 from maw.runtime.approvals import supersede_pending
 from maw.runtime.events import EventLog
 from maw.runtime.lease import Lease, LeaseLost
-from maw.runtime.stores import PostgresToolLedger, PostgresUsageSink
+from maw.runtime.stores import LeasedMemory, PostgresToolLedger, PostgresUsageSink
 from maw.schemas.approval import ApprovalDecision, ApprovalPayload, ReviewApproval
 from maw.schemas.enums import ApprovalStatus, RunStatus
 from maw.schemas.events import ApprovalRequested, EventData, NodeStarted, RunStatusChanged
@@ -81,7 +81,6 @@ class Agents:
     worker: ModelHandle
     reviewer: ModelHandle
     tools: ToolRegistry
-    memory: MemoryStore
     executor: ToolExecutor = field(default_factory=ToolExecutor)
 
 
@@ -93,12 +92,14 @@ class Runner:
         checkpoints: CheckpointPool,
         events: EventLog,
         agents: Agents,
+        memory: SharedMemory,
         settings: Settings,
     ) -> None:
         self._engine = engine
         self._checkpoints = checkpoints
         self._events = events
         self._agents = agents
+        self._memory = memory
         self._settings = settings
 
     # --- entry points ---
@@ -265,7 +266,7 @@ class Runner:
             worker=agents.worker,
             reviewer=agents.reviewer,
             tools=agents.tools,
-            memory=agents.memory,
+            memory=LeasedMemory(self._memory, lease),
             executor=agents.executor,
             ledger=PostgresToolLedger(self._engine, lease),
             usage=PostgresUsageSink(self._engine),

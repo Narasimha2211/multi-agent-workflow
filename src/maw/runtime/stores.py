@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import Engine, func, insert, select, update
@@ -10,8 +11,10 @@ from sqlalchemy.dialects.postgresql import insert as upsert
 from maw.db.models import LLMCall, ToolExecution
 from maw.jsontext import clean_json, clean_text
 from maw.llm.metering import UsageRecord
+from maw.memory.base import SharedMemory
 from maw.runtime.lease import Lease, LeaseLost
 from maw.schemas.enums import RiskLevel, ToolExecutionStatus
+from maw.schemas.memory import MemoryHit, NewMemory
 from maw.tools.executor import ToolResult
 from maw.tools.ledger import PriorExecution, ToolCallRecord
 
@@ -117,3 +120,17 @@ class PostgresToolLedger:
             ).one_or_none()
             if updated is None:
                 raise LeaseLost(record.run_id)
+
+
+class LeasedMemory:
+    """Implements ``MemoryStore`` for one run. Only the lease holder can save."""
+
+    def __init__(self, memory: SharedMemory, lease: Lease) -> None:
+        self._memory = memory
+        self._lease = lease
+
+    def search(self, workspace_id: str, query: str) -> Sequence[MemoryHit]:
+        return self._memory.search(workspace_id, query)
+
+    def save(self, workspace_id: str, run_id: str, memories: Sequence[NewMemory]) -> None:
+        self._memory.save(workspace_id, run_id, memories, fence=self._lease.lock)

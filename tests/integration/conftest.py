@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -18,12 +20,14 @@ from sqlalchemy.orm import Session
 from maw.db.models import Approval, Base, WorkflowRun, Workspace
 from maw.graph.state import GRAPH_VERSION
 from maw.memory import checkpointer
+from maw.memory.base import SharedMemory
 from maw.runtime import approvals
 from maw.runtime.container import Runtime, create_runtime
 from maw.runtime.events import EventLog
 from maw.runtime.runner import Agents
 from maw.schemas.limits import RunLimits
 from maw.settings import Settings
+from tests.fakes import NullMemory
 
 ROOT = Path(__file__).parents[2]
 
@@ -76,6 +80,21 @@ def redis_url() -> str:
 
 
 @pytest.fixture(scope="session")
+def chroma_url() -> str:
+    url = os.environ.get("TEST_CHROMA_URL")
+    if not url:
+        pytest.skip("TEST_CHROMA_URL is not set (try: make test-pg)")
+    deadline = time.monotonic() + 20
+    while True:
+        try:
+            httpx.get(f"{url}/api/v2/heartbeat", timeout=1).raise_for_status()
+            return url
+        except httpx.HTTPError:
+            assert time.monotonic() < deadline, "Chroma did not start"
+            time.sleep(0.05)
+
+
+@pytest.fixture(scope="session")
 def settings(engine: Engine, redis_url: str) -> Settings:
     url = engine.url.render_as_string(hide_password=False)
     settings = Settings(
@@ -92,6 +111,7 @@ def child_env(settings: Settings) -> dict[str, str]:
     return os.environ | {
         "MAW_DATABASE_URL": settings.database_url,
         "MAW_REDIS_URL": settings.redis_url,
+        "MAW_CHROMA_URL": os.environ.get("TEST_CHROMA_URL", "http://127.0.0.1:1"),  # never a real one
         "MAW_LEASE_TTL_S": str(settings.lease_ttl_s),
         "MAW_LEASE_HEARTBEAT_S": str(settings.lease_heartbeat_s),
     }
@@ -105,8 +125,9 @@ class World:
         self.settings = settings
         self._runtimes: list[Runtime] = []
 
-    def runtime(self, agents: Agents, **settings: Any) -> Runtime:
-        runtime = create_runtime(self.settings.model_copy(update=settings), agents)
+    def runtime(self, agents: Agents, *, memory: SharedMemory | None = None, **settings: Any) -> Runtime:
+        settings_ = self.settings.model_copy(update=settings)
+        runtime = create_runtime(settings_, agents, memory=memory or NullMemory())
         self._runtimes.append(runtime)
         return runtime
 

@@ -1,0 +1,12 @@
+[server]
+address = "127.0.0.1"
+port = 8601
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# Show details of unexpected errors in the log, not in the browser.
+showErrorDetails = "none"
+toolbarMode = "minimal"

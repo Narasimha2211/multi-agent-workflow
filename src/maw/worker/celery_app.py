@@ -7,6 +7,7 @@ from celery import Celery
 from maw.settings import Settings, get_settings
 
 SWEEP_INTERVAL_S = 30
+INDEX_INTERVAL_S = 60
 
 
 def create_app(settings: Settings) -> Celery:
@@ -31,7 +32,12 @@ def create_app(settings: Settings) -> Celery:
                 "task": "maw.sweep",
                 "schedule": SWEEP_INTERVAL_S,
                 "options": {"expires": SWEEP_INTERVAL_S},  # do not pile up while no worker is running
-            }
+            },
+            "index-memories": {
+                "task": "maw.index_memories",
+                "schedule": INDEX_INTERVAL_S,
+                "options": {"expires": INDEX_INTERVAL_S},
+            },
         },
     )
     return app

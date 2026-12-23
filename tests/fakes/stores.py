@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+
+from sqlalchemy import Connection
 
 from maw.llm.metering import UsageRecord
 from maw.schemas.enums import ToolExecutionStatus
@@ -50,6 +52,25 @@ class FakeMemory:
         if self._error:
             raise self._error
         self.saved += [(workspace_id, run_id, memory) for memory in memories]
+
+
+class NullMemory:
+    """Implements ``SharedMemory`` and remembers nothing."""
+
+    def search(self, workspace_id: str, query: str) -> Sequence[MemoryHit]:
+        return ()
+
+    def save(
+        self,
+        workspace_id: str,
+        run_id: str,
+        memories: Sequence[NewMemory],
+        *,
+        fence: Callable[[Connection], object],
+    ) -> None: ...
+
+    def index_pending(self) -> int:
+        return 0
 
 
 class FakeUsageSink:
